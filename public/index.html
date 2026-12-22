@@ -206,6 +206,23 @@
   #alert-msg { margin: 10px 0 0; min-height: 1.5em; }
   #alert-msg.bad { color: var(--error); }
 
+  /* Controls */
+  .control + .control { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
+  .control > p { margin: 0 0 10px; }
+  .fields { display: grid; gap: 12px; max-width: 32em; margin-bottom: 14px; }
+  .field { display: flex; align-items: center; justify-content: space-between; gap: 6px 16px; }
+  .field > label, .field .field-text { flex: 1 1 auto; min-width: 0; }
+  .field small { display: block; color: var(--muted); font-size: 0.82rem; }
+  .unit { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 0.85rem; flex: none; }
+  .unit input { font: 600 1rem var(--font-body); color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+                border-radius: 6px; padding: 7px 8px; width: 4.6em; text-align: right; }
+  .unit input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .unit input[disabled] { opacity: 0.5; }
+  .field input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--accent); flex: none; margin: 0; }
+  .btn.primary[disabled] { cursor: not-allowed; }
+  .control > .control-msg { margin: 10px 0 0; min-height: 1.5em; }
+  .control-msg.bad { color: var(--error); }
+
   /* Installed on the Home Screen: no browser chrome, so keep content clear of the notch. */
   @media (display-mode: standalone) {
     .wrap { padding-top: 12px; }
@@ -285,6 +302,48 @@
     <ul id="log" class="log"><li class="muted">No actions yet.</li></ul>
   </section>
 
+  <section class="panel" aria-labelledby="controls-title">
+    <div class="panel-head"><h2 id="controls-title">Controls</h2></div>
+    <form class="control alert-form" id="code-form" hidden>
+      <input id="control-code" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"
+             placeholder="Alert code" aria-label="Alert code" required>
+      <button type="submit" class="btn" id="code-save">Unlock</button>
+      <p class="small muted" style="flex-basis:100%;margin:0">Enter the alert code once on this phone to change settings or turn the inflatables on.
+        It is <strong>PUSH_CODE</strong> in the <strong>.env</strong> file on your PC.</p>
+    </form>
+    <div class="control">
+      <p id="turn-on-text">&nbsp;</p>
+      <button type="button" class="btn primary" id="turn-on" disabled>Turn inflatables on</button>
+      <p id="turn-on-msg" class="control-msg small muted" role="status" aria-live="polite"></p>
+    </div>
+    <form class="control" id="settings-form">
+      <div class="fields">
+        <div class="field">
+          <label for="set-sustained">Wind limit<small>Turns off before steady wind reaches this</small></label>
+          <span class="unit"><input id="set-sustained" type="number" inputmode="numeric" min="5" max="100" step="1" required>mph</span>
+        </div>
+        <div class="field">
+          <label for="set-gust">Gust limit<small>Turns off before gusts reach this</small></label>
+          <span class="unit"><input id="set-gust" type="number" inputmode="numeric" min="5" max="100" step="1" required>mph</span>
+        </div>
+        <div class="field">
+          <label for="set-rule">Two-check gust rule<small>Turns off right away when gusts are over the limit below on 2 checks in a row</small></label>
+          <input id="set-rule" type="checkbox">
+        </div>
+        <div class="field">
+          <label for="set-recorded">Two-check gust limit</label>
+          <span class="unit"><input id="set-recorded" type="number" inputmode="numeric" min="5" max="100" step="1" required>mph</span>
+        </div>
+        <div class="field">
+          <label for="set-auto">Turn back on automatically<small>After the all-clear, day or night, if Wind Watch turned them off</small></label>
+          <input id="set-auto" type="checkbox">
+        </div>
+      </div>
+      <button type="submit" class="btn primary" id="settings-save" disabled>Save settings</button>
+      <p id="settings-msg" class="control-msg small muted" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+
   <section class="panel alerts" aria-labelledby="alerts-title">
     <div class="panel-head"><h2 id="alerts-title">Phone alerts</h2></div>
     <div id="alerts-install" hidden>
@@ -324,7 +383,7 @@
       <div><dt>Turns off</dt><dd id="rule-off">&ndash;</dd></div>
       <div><dt>All-clear</dt><dd id="rule-clear">&ndash;</dd></div>
       <div><dt>Checks</dt><dd>Every 5 minutes, 15-minute forecast steps</dd></div>
-      <div><dt>Turning back on</dt><dd>Always by you, in the Govee app</dd></div>
+      <div><dt>Turning back on</dt><dd id="rule-on">&ndash;</dd></div>
     </dl>
   </section>
 
@@ -546,10 +605,32 @@
     plugBox.querySelector(".sub").textContent = plugSub;
 
     $("rule-off").textContent = s.lead_minutes + " minutes before " +
-      (hasWindLimit ? "wind reaches " + round(windLimit) + " mph or " : "") + "gusts reach " + round(limit) + " mph";
+      (hasWindLimit ? "wind reaches " + round(windLimit) + " mph or " : "") + "gusts reach " + round(limit) + " mph" +
+      (s.recorded_gust_on ? ", or right away when gusts are over " + round(s.recorded_gust_mph) + " mph on 2 checks in a row" : "");
+    $("rule-on").textContent = s.auto_turn_on
+      ? "Automatically after " + s.calm_minutes + " calm minutes, if Wind Watch turned them off. Or by you, under Controls."
+      : "By you, here or in the Govee app";
+    renderTurnOn(s, stale);
     $("rule-clear").textContent = "Gusts stay under " + round(s.resume_below_mph) + " mph" +
       (hasWindLimit ? " and wind under " + round(s.resume_below_sustained_mph) + " mph" : "") +
       " for the next " + s.lookahead_hours + " h";
+  }
+
+  /* ---------- controls ------------------------------------------------ */
+  var turningOn = false;
+  function renderTurnOn(s, stale) {
+    var gusty = s.recorded_gust_on && s.current_gust_mph > s.recorded_gust_mph;
+    var text = "The wind is calm enough to turn the inflatables on.", ready = false;
+    if (s.plug_on === true) { text = "The inflatables are on."; }
+    else if (stale || s.current_gust_mph === null || s.current_gust_mph === undefined) { text = "Turning on needs a recent wind check. Tap Refresh."; }
+    else if (s.hold) {
+      text = "Held off for wind. You can turn them on here after the all-clear" +
+        (s.auto_turn_on ? ", or they come back on by themselves if Wind Watch turned them off." : ".");
+    }
+    else if (s.high_wind_at || gusty) { text = "Too windy to turn on: " + (gusty ? "gusts are high right now." : "high wind is forecast in the next few hours."); }
+    else { ready = true; }
+    $("turn-on-text").textContent = text;
+    $("turn-on").disabled = turningOn || !ready;
   }
 
   function renderForecast(s) {
@@ -739,6 +820,96 @@
   load();
   setInterval(load, REFRESH_MS);
 
+  // ---- Controls: settings and turning on, protected by the alert code -------------
+  var CODE_KEY = "wind-code";
+  var memoryCode = "";
+  function savedCode() { try { return localStorage.getItem(CODE_KEY) || ""; } catch (e) { return memoryCode; } }
+  function keepCode(code) {
+    memoryCode = code;
+    try { if (code) { localStorage.setItem(CODE_KEY, code); } else { localStorage.removeItem(CODE_KEY); } } catch (e) { /* storage unavailable */ }
+    $("code-form").hidden = !!code;
+  }
+  function note(id, msg, bad) {
+    $(id).textContent = msg;
+    $(id).className = "control-msg small " + (bad ? "bad" : "muted");
+  }
+  // Sends the saved code along; asks for it when missing or wrong.
+  function control(path, body, msgId) {
+    var code = savedCode();
+    if (!code) {
+      $("code-form").hidden = false;
+      $("control-code").focus();
+      note(msgId, "Enter the alert code first.", true);
+      return Promise.resolve(null);
+    }
+    body.code = code;
+    return postJson(path, body).then(function (res) {
+      if (res.code === 200) { return res.body; }
+      if (res.code === 403) {
+        keepCode("");
+        note(msgId, "That alert code is not right. Enter it again.", true);
+      } else {
+        note(msgId, res.body.error || "That did not work. Try again.", true);
+      }
+      return null;
+    }).catch(function () { note(msgId, "Could not reach Wind Watch. Try again.", true); return null; });
+  }
+
+  $("code-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var code = $("control-code").value.trim();
+    if (!code) { return; }
+    $("control-code").value = "";
+    keepCode(code);
+    note("turn-on-msg", ""); note("settings-msg", "Code saved on this phone. It is checked when you save or turn on.");
+  });
+
+  $("turn-on").addEventListener("click", function () {
+    turningOn = true;
+    $("turn-on").disabled = true;
+    note("turn-on-msg", "Checking the wind, then turning on…");
+    control("api/turn-on", {}, "turn-on-msg").then(function (ok) {
+      if (ok) { note("turn-on-msg", ""); } // the line above the button now says they are on
+      turningOn = false;
+      return fetchData();
+    }).catch(function () { if (state.status) { renderStatus(state.status); } });
+  });
+
+  function syncRule() { $("set-recorded").disabled = !$("set-rule").checked; }
+  function fillSettings(s) {
+    $("set-sustained").value = s.sustained_mph === null ? "" : s.sustained_mph;
+    $("set-gust").value = s.gust_mph;
+    $("set-rule").checked = s.recorded_gust_on;
+    $("set-recorded").value = s.recorded_gust_mph;
+    $("set-auto").checked = s.auto_turn_on;
+    syncRule();
+    $("settings-save").disabled = false;
+  }
+  $("set-rule").addEventListener("change", syncRule);
+  $("settings-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var settings = {
+      sustained_mph: Number($("set-sustained").value), gust_mph: Number($("set-gust").value),
+      recorded_gust_on: $("set-rule").checked, recorded_gust_mph: Number($("set-recorded").value),
+      auto_turn_on: $("set-auto").checked
+    };
+    $("settings-save").disabled = true;
+    note("settings-msg", "Saving…");
+    control("api/settings", { settings: settings }, "settings-msg").then(function (res) {
+      if (res) {
+        fillSettings(res.settings);
+        note("settings-msg", res.applied ? "Saved. The new settings are in use." : "Saved. The next check, within 5 minutes, will use them.");
+        return fetchData();
+      }
+    }).catch(function () { /* the next reload shows it */ })
+      .then(function () { $("settings-save").disabled = false; });
+  });
+  $("code-form").hidden = !!savedCode();
+  fetch("api/settings", { cache: "no-store" })
+    .then(function (r) { if (!r.ok) { throw new Error("HTTP " + r.status); } return r.json(); })
+    .then(function (b) { fillSettings(b.settings); })
+    .catch(function () { note("settings-msg", "Could not load the settings. Reopen the app to try again.", true); });
+
   // ---- Phone alerts (Web Push to the Home Screen app) ----------------------------
   var alertViews = ["alerts-install", "alerts-unsupported", "alerts-off-server", "alerts-blocked", "alerts-setup", "alerts-on"];
   var pushKey = null;
@@ -812,6 +983,7 @@
         });
       })
       .then(function () {
+        keepCode(code); // the same code unlocks the controls
         $("alert-code").value = "";
         showAlerts("alerts-on", "Alerts are on. Tap Send a test alert to check.");
       })

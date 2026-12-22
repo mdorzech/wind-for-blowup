@@ -20,6 +20,13 @@ function number(env, name, fallback) {
   return value;
 }
 
+function onOff(env, name) {
+  const raw = text(env, name).toLowerCase();
+  if (raw === "" || raw === "off") return false;
+  if (raw === "on") return true;
+  throw new ConfigError(`${name} must be "on" or "off"`);
+}
+
 function whole(value, name, low, high) {
   if (!Number.isInteger(value) || value < low || value > high) {
     throw new ConfigError(`${name} must be a whole number between ${low} and ${high}`);
@@ -50,7 +57,62 @@ export function goveeApiKey(env) {
   return key;
 }
 
-export function loadConfig(env) {
+// ---- settings changed in the app ------------------------------------------------
+// Saved in D1 and used instead of the matching [vars]. The all-clear levels follow
+// each limit, 3 mph below it.
+
+const LIMIT_SETTINGS = { sustained_mph: "Wind limit", gust_mph: "Gust limit", recorded_gust_mph: "Two-check gust limit" };
+const SWITCH_SETTINGS = { recorded_gust_on: "Two-check gust rule", auto_turn_on: "Automatic turn-on" };
+export const LIMIT_RANGE = [5, 100];
+
+const validLimit = (v) => Number.isInteger(v) && v >= LIMIT_RANGE[0] && v <= LIMIT_RANGE[1];
+
+/** Saved settings; anything missing or damaged is dropped, so wrangler.toml applies. */
+export function normalizeSettings(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const key of Object.keys(LIMIT_SETTINGS)) if (validLimit(raw[key])) out[key] = raw[key];
+  for (const key of Object.keys(SWITCH_SETTINGS)) if (typeof raw[key] === "boolean") out[key] = raw[key];
+  return out;
+}
+
+/** Settings sent by the app. Every one is required; throws ConfigError with a readable reason. */
+export function parseSettings(raw) {
+  for (const [key, label] of Object.entries(LIMIT_SETTINGS)) {
+    if (!validLimit(raw?.[key])) {
+      throw new ConfigError(`${label} must be a whole number from ${LIMIT_RANGE[0]} to ${LIMIT_RANGE[1]} mph`);
+    }
+  }
+  for (const [key, label] of Object.entries(SWITCH_SETTINGS)) {
+    if (typeof raw[key] !== "boolean") throw new ConfigError(`${label} must be on or off`);
+  }
+  return normalizeSettings(raw);
+}
+
+function withSettings(env, raw) {
+  const s = normalizeSettings(raw);
+  const out = { ...env };
+  if ("sustained_mph" in s) Object.assign(out, { SUSTAINED_THRESHOLD_MPH: s.sustained_mph, RESUME_BELOW_SUSTAINED_MPH: "" });
+  if ("gust_mph" in s) Object.assign(out, { GUST_THRESHOLD_MPH: s.gust_mph, RESUME_BELOW_MPH: "" });
+  if ("recorded_gust_mph" in s) out.RECORDED_GUST_MPH = s.recorded_gust_mph;
+  if ("recorded_gust_on" in s) out.RECORDED_GUST_RULE = s.recorded_gust_on ? "on" : "off";
+  if ("auto_turn_on" in s) out.AUTO_TURN_ON = s.auto_turn_on ? "on" : "off";
+  return out;
+}
+
+/** The settings in use, in the shape the app's form reads and sends back. */
+export function settingsInUse(cfg) {
+  return {
+    sustained_mph: cfg.sustainedThresholdMph,
+    gust_mph: cfg.gustThresholdMph,
+    recorded_gust_on: cfg.recordedGustOn,
+    recorded_gust_mph: cfg.recordedGustMph,
+    auto_turn_on: cfg.autoTurnOn,
+  };
+}
+
+export function loadConfig(baseEnv, settings = null) {
+  const env = withSettings(baseEnv, settings);
   const latitude = number(env, "LATITUDE");
   const longitude = number(env, "LONGITUDE");
   if (latitude < -90 || latitude > 90) throw new ConfigError("LATITUDE must be between -90 and 90");
@@ -72,6 +134,8 @@ export function loadConfig(env) {
       throw new ConfigError("RESUME_BELOW_SUSTAINED_MPH must be between 0 and the sustained threshold");
     }
   }
+  const recordedGust = number(env, "RECORDED_GUST_MPH", 20);
+  if (recordedGust < 1 || recordedGust > 150) throw new ConfigError("RECORDED_GUST_MPH must be between 1 and 150");
   const lookahead = whole(number(env, "LOOKAHEAD_HOURS", 3), "LOOKAHEAD_HOURS", 1, 48);
   const lead = whole(number(env, "LEAD_MINUTES", 30), "LEAD_MINUTES", 0, lookahead * 60);
   const calm = whole(number(env, "CALM_MINUTES", 30), "CALM_MINUTES", 0, 1440);
@@ -93,6 +157,9 @@ export function loadConfig(env) {
     resumeBelowMph: resume,
     sustainedThresholdMph: sustained,
     resumeBelowSustainedMph: resumeSustained,
+    recordedGustOn: onOff(env, "RECORDED_GUST_RULE"),
+    recordedGustMph: recordedGust,
+    autoTurnOn: onOff(env, "AUTO_TURN_ON"),
     lookaheadHours: lookahead,
     leadMinutes: lead,
     calmMinutes: calm,

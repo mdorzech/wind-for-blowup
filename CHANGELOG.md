@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.0 - 2026-12-22
+
+- High wind is sustained wind of 20 mph or gusts of 30 mph.
+- Two-check gust rule: turns off right away when the current gust is over 20 mph on two checks in a row.
+- Turns the inflatables back on after the all-clear, if the monitor turned them off.
+- Controls in the app: change the limits, switch the rules on or off, turn the inflatables on.
+
 ## 2.1.0 - 2026-11-24
 
 - Installs on the iPhone Home Screen as an app, with its own push alerts (Web Push); ntfy is now optional.

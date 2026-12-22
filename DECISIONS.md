@@ -22,3 +22,8 @@
 | 2026-11-22 | Refresh is open to anyone with the address, limited to one check a minute | A check can only turn the plug off; avoids putting keys on phones |
 | 2026-11-22 | Rewritten in JavaScript; Python version removed | Workers run JavaScript; one implementation to maintain |
 | 2026-11-22 | Forecast outage switches nothing | Not specified by the owner; simplest safe behaviour, documented as a limitation |
+| 2026-12-22 | Shut-off at 20 mph wind or 30 mph gusts | Owner's choice |
+| 2026-12-22 | Also off right away when the current gust is over 20 mph on two checks in a row, as a setting | Owner's request. Checks under 4 minutes apart count once, so Refresh taps cannot trigger it |
+| 2026-12-22 | Turns back on by itself after the all-clear, and from a button; replaces "never switches on" | Owner's choice. Automatic turn-on covers only plugs seen on and switched off by the monitor |
+| 2026-12-22 | While the two-check rule is on, the all-clear also needs gusts under its limit | Otherwise the plug would be turned on and straight off again |
+| 2026-12-22 | Limits and rules editable in the app, stored in D1, protected by the existing `PUSH_CODE` | Owner's request; the address is public |

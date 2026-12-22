@@ -1,4 +1,4 @@
-// Govee Open API client. It can read plug state and switch plugs OFF, never on.
+// Govee Open API client: reads plug state and switches plugs off and on.
 import { HttpError, requestJson } from "./http.js";
 
 export class GoveeError extends Error {}
@@ -54,12 +54,20 @@ export class GoveeClient {
   }
 
   async turnOff(device) {
+    await this.setPower(device, 0);
+  }
+
+  async turnOn(device) {
+    await this.setPower(device, 1);
+  }
+
+  async setPower(device, value) {
     await this.call("POST", "/device/control", {
       requestId: crypto.randomUUID(),
       payload: {
         sku: device.sku,
         device: device.device,
-        capability: { type: ON_OFF, instance: "powerSwitch", value: 0 },
+        capability: { type: ON_OFF, instance: "powerSwitch", value },
       },
     });
   }
