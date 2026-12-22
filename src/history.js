@@ -10,6 +10,11 @@ export function normalizeHistory(raw) {
   return { checks, events };
 }
 
+/** Append one action to the log. */
+export function addEvent(history, at, text) {
+  return { ...history, events: [...history.events, { at, text }].slice(-KEEP_EVENTS) };
+}
+
 /** Append this check and its action (if new), and drop rows older than seven days. */
 export function addCheck(history, status, now) {
   const nowMs = now.getTime();

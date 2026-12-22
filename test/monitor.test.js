@@ -116,8 +116,14 @@ describe("recovery", () => {
     assert.deepEqual(r.notifier.sent, []);
   });
 
-  it("sends the all-clear after the calm period and never switches anything", async () => {
-    const r = await check({ state: held({ calm_since: minutesBefore(30) }), outlook: makeOutlook(8, 9, 10) });
+  it("sends the all-clear after the calm period and switches nothing when automatic turn-on is off", async () => {
+    const r = await check({
+      state: held({ calm_since: minutesBefore(30), switched_off: [PLUG_A.device] }),
+      outlook: makeOutlook(8, 9, 10),
+      plug: new FakePlug({ on: false }),
+    });
+    assert.deepEqual(r.plug.onCalls, []);
+    assert.deepEqual(r.state.switched_off, []);
     assert.equal(r.state.hold, false);
     assert.deepEqual(r.notifier.titles, ["Wind has passed"]);
     assert.match(r.notifier.sent[0].message, /Govee app/);
@@ -196,6 +202,131 @@ describe("sustained wind limit (25 mph wind or 35 mph gusts)", () => {
     const calm = await check({ ...limits, state: held({ calm_since: calmSince }), outlook: outlookOf([15, 25], [15, 25]) });
     assert.equal(calm.state.hold, false);
     assert.match(calm.notifier.sent[0].message, /Gusts should stay under 32 mph and wind under 22 mph/);
+  });
+});
+
+describe("repeated gust rule", () => {
+  const rule = { gustThresholdMph: 30, resumeBelowMph: 27, recordedGustOn: true };
+  const later = (m) => new Date(NOW.getTime() + m * 60000);
+
+  it("turns off straight away on the second check in a row over the limit", async () => {
+    const first = await check({ ...rule, outlook: makeOutlook(22) });
+    assert.deepEqual(first.plug.offCalls, []);
+    assert.equal(first.status.level, "watch");
+    assert.match(first.status.detail, /next check is also over 20 mph/);
+    const second = await check({ ...rule, state: first.state, now: later(5), outlook: makeOutlook(22) });
+    assert.deepEqual(second.plug.offCalls, [PLUG_A]);
+    assert.equal(second.state.hold, true);
+    assert.match(second.notifier.sent[0].message, /Gusts were over 20 mph on 2 checks in a row \(now 22 mph\)/);
+    const third = await check({ ...rule, state: second.state, now: later(10), outlook: makeOutlook(22), plug: new FakePlug({ on: false }) });
+    assert.deepEqual(third.notifier.sent, []);
+    assert.equal(third.state.hold, true);
+  });
+
+  it("needs more than the limit, two in a row, and the rule switched on", async () => {
+    const one = (await check({ ...rule, outlook: makeOutlook(22) })).state;
+    const equal = await check({ ...rule, state: one, now: later(5), outlook: makeOutlook(20) });
+    assert.equal(equal.state.gust_count, 0);
+    const again = await check({ ...rule, state: equal.state, now: later(10), outlook: makeOutlook(22) });
+    assert.deepEqual(again.plug.offCalls, []);
+    const off = await check({ ...rule, recordedGustOn: false, state: one, now: later(5), outlook: makeOutlook(22) });
+    assert.deepEqual(off.plug.offCalls, []);
+  });
+
+  it("waits for the number of checks in the settings", async () => {
+    let state = newState();
+    for (let i = 0; i < 4; i += 1) {
+      const r = await check({ ...rule, recordedGustChecks: 4, state, now: later(i * 5), outlook: makeOutlook(22) });
+      state = r.state;
+      assert.equal(r.plug.offCalls.length, i === 3 ? 1 : 0, `check ${i + 1}`);
+      if (i === 0) assert.match(r.status.detail, /next 3 checks are also over 20 mph/);
+      if (i === 2) assert.match(r.status.detail, /next check is also over 20 mph/);
+      if (i === 3) assert.match(r.notifier.sent[0].message, /on 4 checks in a row/);
+    }
+    const one = await check({ ...rule, recordedGustChecks: 1, outlook: makeOutlook(22) });
+    assert.equal(one.plug.offCalls.length, 1);
+    assert.match(one.notifier.sent[0].message, /on one check \(now/);
+  });
+
+  it("counts quick refreshes once and starts over after missed checks", async () => {
+    const one = (await check({ ...rule, outlook: makeOutlook(22) })).state;
+    const quick = await check({ ...rule, state: one, now: later(1), outlook: makeOutlook(22) });
+    assert.deepEqual(quick.plug.offCalls, []);
+    assert.equal((await check({ ...rule, state: quick.state, now: later(5), outlook: makeOutlook(22) })).state.hold, true);
+    assert.equal((await check({ ...rule, state: one, now: later(40), outlook: makeOutlook(22) })).state.hold, false);
+  });
+
+  it("holds the all-clear until gusts stay under its limit too", async () => {
+    const state = held({ calm_since: minutesBefore(30) });
+    const breezy = await check({ ...rule, state, outlook: makeOutlook(15, 18, 22) });
+    assert.equal(breezy.state.hold, true);
+    assert.equal(breezy.status.resume_below_mph, 20);
+    const calm = await check({ ...rule, state, outlook: makeOutlook(15, 18, 19) });
+    assert.equal(calm.state.hold, false);
+  });
+});
+
+describe("automatic turn-on", () => {
+  const auto = { autoTurnOn: true };
+  const calmHeld = (extra) => held({ calm_since: minutesBefore(30), ...extra });
+  const mine = { switched_off: [PLUG_A.device] };
+
+  it("turns back on what it turned off, after the all-clear", async () => {
+    const windy = await check({ ...auto, outlook: makeOutlook(30) });
+    assert.deepEqual(windy.state.switched_off, [PLUG_A.device]);
+    const r = await check({ ...auto, state: calmHeld(mine), outlook: makeOutlook(8), plug: new FakePlug({ on: false }) });
+    assert.deepEqual(r.plug.onCalls, [PLUG_A]);
+    assert.deepEqual(r.notifier.titles, ["Wind has passed: inflatables back on"]);
+    assert.equal(r.status.plug_on, true);
+    assert.equal(r.state.last_action, "Wind passed; inflatables turned back on");
+    assert.deepEqual(r.state.switched_off, []);
+    assert.equal(r.state.turn_on_until, null);
+  });
+
+  it("leaves off a plug that was already off before the wind", async () => {
+    const windy = await check({ ...auto, outlook: makeOutlook(30), plug: new FakePlug({ on: false }) });
+    assert.deepEqual(windy.state.switched_off, []);
+    const r = await check({ ...auto, state: calmHeld(), outlook: makeOutlook(8), plug: new FakePlug({ on: false }) });
+    assert.deepEqual(r.plug.onCalls, []);
+    assert.match(r.notifier.sent[0].message, /were left off/);
+  });
+
+  it("does not turn on before the calm period ends or while wind is ahead", async () => {
+    for (const outlook of [makeOutlook(8), makeOutlook(8, 18)]) {
+      const r = await check({ ...auto, state: held({ ...mine, calm_since: minutesBefore(29) }), outlook, plug: new FakePlug({ on: false }) });
+      assert.deepEqual(r.plug.onCalls, []);
+    }
+  });
+
+  it("forgets a plug that someone turned on themselves", async () => {
+    const r = await check({ ...auto, state: calmHeld(mine), outlook: makeOutlook(8) });
+    assert.deepEqual(r.plug.onCalls, []);
+    assert.match(r.notifier.sent[0].message, /already on/);
+  });
+
+  it("alerts once and retries for an hour when the plug does not answer", async () => {
+    const dead = () => new FakePlug({ on: false, onFails: true });
+    const first = await check({ ...auto, state: calmHeld(mine), outlook: makeOutlook(8), plug: dead() });
+    assert.deepEqual(first.notifier.titles, ["Could not turn inflatables back on"]);
+    assert.equal(first.state.hold, false);
+    const later = new Date(NOW.getTime() + 5 * 60000);
+    const again = await check({ ...auto, state: first.state, now: later, outlook: makeOutlook(8), plug: dead() });
+    assert.deepEqual(again.notifier.sent, []);
+    const fixed = await check({ ...auto, state: again.state, now: later, outlook: makeOutlook(8), plug: new FakePlug({ on: false }) });
+    assert.deepEqual(fixed.plug.onCalls, [PLUG_A]);
+    const late = await check({
+      ...auto, state: again.state, now: new Date(NOW.getTime() + 61 * 60000), outlook: makeOutlook(8), plug: new FakePlug({ on: false }),
+    });
+    assert.deepEqual(late.plug.onCalls, []);
+    assert.deepEqual(late.state.switched_off, []);
+  });
+
+  it("keeps the plug off if wind returns while retrying", async () => {
+    const state = { ...newState(), ...mine, turn_on_until: new Date(NOW.getTime() + 1800000).toISOString() };
+    const r = await check({ ...auto, state, outlook: makeOutlook(30), plug: new FakePlug({ on: false }) });
+    assert.deepEqual(r.plug.onCalls, []);
+    assert.equal(r.state.turn_on_until, null);
+    assert.deepEqual(r.state.switched_off, [PLUG_A.device], "still ours to turn on after the next all-clear");
   });
 });
 

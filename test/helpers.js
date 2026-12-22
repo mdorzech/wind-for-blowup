@@ -19,6 +19,10 @@ export function makeConfig(overrides = {}) {
     lookaheadHours: 3,
     leadMinutes: 30,
     calmMinutes: 30,
+    recordedGustOn: false,
+    recordedGustMph: 20,
+    recordedGustChecks: 2,
+    autoTurnOn: false,
     goveeApiKey: "test-key",
     devices: [PLUG_A],
     ntfyServer: "https://ntfy.example",
@@ -41,9 +45,10 @@ export function makeOutlook(currentGust, ...forecastGusts) {
 }
 
 export class FakePlug {
-  constructor({ on = true, stateFails = false, offFails = false } = {}) {
-    Object.assign(this, { on, stateFails, offFails });
+  constructor({ on = true, stateFails = false, offFails = false, onFails = false } = {}) {
+    Object.assign(this, { on, stateFails, offFails, onFails });
     this.offCalls = [];
+    this.onCalls = [];
     this.reads = 0;
   }
   async isOn() {
@@ -55,6 +60,11 @@ export class FakePlug {
     if (this.offFails) throw new GoveeError("plug offline");
     this.offCalls.push(device);
     this.on = false;
+  }
+  async turnOn(device) {
+    if (this.onFails) throw new GoveeError("plug offline");
+    this.onCalls.push(device);
+    this.on = true;
   }
 }
 

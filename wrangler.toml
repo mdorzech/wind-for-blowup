@@ -21,21 +21,29 @@ database_id = "558d542e-b3a9-4d0d-8737-08db22a23888"
 [observability]
 enabled = true
 
-# Settings. Private values (LATITUDE, LONGITUDE, GOVEE_API_KEY, GOVEE_DEVICES,
+# Settings. The limits and the two on/off rules can also be changed in the app; values
+# saved there are used instead of the ones here. Private values (LATITUDE, LONGITUDE, GOVEE_API_KEY, GOVEE_DEVICES,
 # NTFY_TOPIC) are Cloudflare secrets: see README.
 [vars]
 # High wind: sustained wind at or above SUSTAINED_THRESHOLD_MPH, or gusts at or
 # above GUST_THRESHOLD_MPH. Leave SUSTAINED_THRESHOLD_MPH empty to use gusts only.
-SUSTAINED_THRESHOLD_MPH = "25"
-GUST_THRESHOLD_MPH = "35"
+SUSTAINED_THRESHOLD_MPH = "20"
+GUST_THRESHOLD_MPH = "30"
 # Turn the inflatables off this many minutes before high wind is forecast.
 LEAD_MINUTES = "30"
 # The wind counts as passed once wind and gusts both stay below these...
-RESUME_BELOW_SUSTAINED_MPH = "22"
-RESUME_BELOW_MPH = "32"
+RESUME_BELOW_SUSTAINED_MPH = "17"
+RESUME_BELOW_MPH = "27"
 # ...for the whole look-ahead window, and have done so for this long.
 LOOKAHEAD_HOURS = "3"
 CALM_MINUTES = "30"
+# Repeated gust rule: also turn off, straight away, when the current gust is over
+# RECORDED_GUST_MPH on RECORDED_GUST_CHECKS checks in a row ("on" or "off").
+RECORDED_GUST_RULE = "on"
+RECORDED_GUST_MPH = "20"
+RECORDED_GUST_CHECKS = "2"
+# After the all-clear, turn back on the plugs this monitor turned off ("on" or "off").
+AUTO_TURN_ON = "on"
 NTFY_SERVER = "https://ntfy.sh"
 # Tapping a notification opens this page.
 STATUS_PAGE_URL = "https://wind-watch.wind-watch.workers.dev/"

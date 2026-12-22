@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ConfigError, loadConfig, parseDevices } from "../src/config.js";
+import { ConfigError, loadConfig, parseDevices, settingsInUse } from "../src/config.js";
 import { GoveeClient, GoveeError } from "../src/govee.js";
 import { addCheck, KEEP_EVENTS, normalizeHistory } from "../src/history.js";
 import { HttpError, requestJson } from "../src/http.js";
@@ -62,6 +62,18 @@ describe("config", () => {
     assert.equal(cfg.resumeBelowMph, 32);
     assert.throws(() => loadConfig({ ...ENV, SUSTAINED_THRESHOLD_MPH: "0" }), /SUSTAINED_THRESHOLD_MPH/);
     assert.throws(() => loadConfig({ ...ENV, SUSTAINED_THRESHOLD_MPH: "25", RESUME_BELOW_SUSTAINED_MPH: "30" }), /RESUME_BELOW_SUSTAINED_MPH/);
+  });
+
+  it("uses settings saved in the app over the file, with the all-clear 3 mph below", () => {
+    const env = { ...ENV, SUSTAINED_THRESHOLD_MPH: "20", RESUME_BELOW_SUSTAINED_MPH: "17", GUST_THRESHOLD_MPH: "30", RESUME_BELOW_MPH: "27", RECORDED_GUST_RULE: "on", AUTO_TURN_ON: "on" };
+    const saved = { sustained_mph: 15, gust_mph: 25, recorded_gust_on: false, recorded_gust_mph: 22, recorded_gust_checks: 4, auto_turn_on: false };
+    const cfg = loadConfig(env, saved);
+    assert.deepEqual(settingsInUse(cfg), saved);
+    assert.equal(cfg.resumeBelowSustainedMph, 12);
+    assert.equal(cfg.resumeBelowMph, 22);
+    const damaged = loadConfig(env, { gust_mph: "lots", sustained_mph: 900, recorded_gust_checks: 0, auto_turn_on: "no" });
+    assert.deepEqual(damaged, loadConfig(env));
+    assert.throws(() => loadConfig({ ...ENV, AUTO_TURN_ON: "maybe" }), /AUTO_TURN_ON/);
   });
 
   it("parses several devices", () => {
@@ -229,8 +241,11 @@ describe("govee", () => {
     });
   });
 
-  it("has no way to turn a plug on", () => {
-    assert.equal(GoveeClient.prototype.turnOn, undefined);
+  it("turns a plug on with powerSwitch 1", async () => {
+    const calls = [];
+    await client({ code: 200 }, calls).turnOn(PLUG_A);
+    assert.equal(calls[0].opts.body.payload.device, PLUG_A.device);
+    assert.equal(calls[0].opts.body.payload.capability.value, 1);
   });
 
   it("reads power state", async () => {

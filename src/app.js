@@ -1,10 +1,10 @@
 // The Worker's logic: storage, the saved check, and the HTTP routes. src/index.js wires
 // these to Cloudflare (a module's named exports there must all be handlers).
 
-import { ConfigError, loadConfig, loadPush } from "./config.js";
-import { GoveeClient } from "./govee.js";
-import { addCheck, normalizeHistory } from "./history.js";
-import { normalizeState, runCheck } from "./monitor.js";
+import { ConfigError, loadConfig, loadPush, parseSettings, settingsInUse } from "./config.js";
+import { GoveeClient, GoveeError } from "./govee.js";
+import { addCheck, addEvent, normalizeHistory } from "./history.js";
+import { normalizeState, runCheck, turnOnBlock } from "./monitor.js";
 import { AllNotifier, Notifier, PushNotifier } from "./notify.js";
 import { isValidSubscription, sendPush } from "./webpush.js";
 import { fetchOutlook } from "./weather.js";
@@ -75,7 +75,7 @@ export async function checkAndSave(env, { now = new Date(), manual = false, deps
   try {
     let cfg;
     try {
-      cfg = loadConfig(env);
+      cfg = loadConfig(env, await getDoc(db, "settings"));
     } catch (err) {
       if (!(err instanceof ConfigError)) throw err;
       log.error?.(`configuration problem: ${err.message}`);
@@ -176,6 +176,9 @@ export async function handleRequest(request, env, options = {}) {
 
   if (path.startsWith("/api/push/")) return handlePush(request, env, path, options);
 
+  if (path === "/api/settings") return handleSettings(request, env, options);
+  if (path === "/api/turn-on") return handleTurnOn(request, env, options);
+
   if (env.ASSETS) return env.ASSETS.fetch(request);
   return json({ error: "not found" }, 404);
 }
@@ -197,6 +200,83 @@ async function readJson(request) {
     return text.length > 4096 ? null : JSON.parse(text);
   } catch {
     return null;
+  }
+}
+
+// ---- app controls ----------------------------------------------------------------
+// The address is public, so changing anything needs the same code as phone alerts.
+
+/** The posted body when its code is right, otherwise the Response to send. */
+async function authorized(request, env) {
+  const code = String(env.PUSH_CODE ?? "").trim();
+  if (!code) return { denied: json({ error: "app controls are not set up on the server" }, 503) };
+  const body = await readJson(request);
+  if (!body || typeof body !== "object") return { denied: json({ error: "bad request" }, 400) };
+  if (!sameText(body.code ?? "", code)) return { denied: json({ error: "wrong code" }, 403) };
+  return { body };
+}
+
+async function handleSettings(request, env, options) {
+  if (request.method !== "GET" && request.method !== "POST") return json({ error: "use GET or POST" }, 405);
+  await ensureTable(env.DB);
+  try {
+    if (request.method === "GET") {
+      return json({ settings: settingsInUse(loadConfig(env, await getDoc(env.DB, "settings"))) });
+    }
+    const { body, denied } = await authorized(request, env);
+    if (denied) return denied;
+    const settings = parseSettings(body.settings);
+    const cfg = loadConfig(env, settings);
+    await putDocs(env.DB, { settings });
+    // Apply them now. If a check is already running, the next one picks them up.
+    const result = await checkAndSave(env, options).catch((err) => {
+      (options.log ?? console).error?.(`check after saving settings failed: ${err?.message}`);
+      return { ran: false };
+    });
+    return json({ ok: true, settings: settingsInUse(cfg), applied: result.ran });
+  } catch (err) {
+    if (!(err instanceof ConfigError)) throw err;
+    return json({ error: err.message }, 400);
+  }
+}
+
+async function handleTurnOn(request, env, options) {
+  if (request.method !== "POST") return json({ error: "use POST" }, 405);
+  const { denied } = await authorized(request, env);
+  if (denied) return denied;
+  const log = options.log ?? console;
+  const db = env.DB;
+
+  // Decide on a fresh reading (at most a minute old), then hold the check lock so a
+  // check cannot switch the plug off while this switches it on.
+  await checkAndSave(env, { ...options, manual: true }).catch((err) => {
+    log.error?.(`check before turning on failed: ${err?.message}`); // the saved status still decides
+  });
+  const now = options.now ?? new Date();
+  if (!(await takeLock(db, now.getTime()))) return json({ error: "A wind check is running. Try again in a moment." }, 409);
+  try {
+    const status = await getDoc(db, "status");
+    const blocked = turnOnBlock(status, now);
+    if (blocked) return json({ error: blocked }, 409);
+
+    const cfg = loadConfig(env, await getDoc(db, "settings"));
+    const plug = options.deps?.plug ?? new GoveeClient(cfg.goveeApiKey);
+    for (const device of cfg.devices) await plug.turnOn(device);
+
+    const at = now.toISOString();
+    const text = "Inflatables turned on from the app";
+    const state = normalizeState(await getDoc(db, "state"));
+    Object.assign(state, { switched_off: [], turn_on_until: null, last_action: text, last_action_at: at });
+    Object.assign(status, { plugs: cfg.devices.map(() => true), plug_on: true, last_action: text, last_action_at: at });
+    const history = addEvent(normalizeHistory(await getDoc(db, "history")), at, text);
+    await putDocs(db, { state, status, history });
+    return json({ ok: true });
+  } catch (err) {
+    if (!(err instanceof GoveeError) && !(err instanceof ConfigError)) throw err;
+    log.error?.(`turn on from the app failed: ${err.message}`);
+    return json({ error: "The Govee plug did not respond. Try again, or use the Govee app." }, 502);
+  } finally {
+    await releaseLock(db);
   }
 }
 
