@@ -66,12 +66,12 @@ describe("config", () => {
 
   it("uses settings saved in the app over the file, with the all-clear 3 mph below", () => {
     const env = { ...ENV, SUSTAINED_THRESHOLD_MPH: "20", RESUME_BELOW_SUSTAINED_MPH: "17", GUST_THRESHOLD_MPH: "30", RESUME_BELOW_MPH: "27", RECORDED_GUST_RULE: "on", AUTO_TURN_ON: "on" };
-    const saved = { sustained_mph: 15, gust_mph: 25, recorded_gust_on: false, recorded_gust_mph: 22, auto_turn_on: false };
+    const saved = { sustained_mph: 15, gust_mph: 25, recorded_gust_on: false, recorded_gust_mph: 22, recorded_gust_checks: 4, auto_turn_on: false };
     const cfg = loadConfig(env, saved);
     assert.deepEqual(settingsInUse(cfg), saved);
     assert.equal(cfg.resumeBelowSustainedMph, 12);
     assert.equal(cfg.resumeBelowMph, 22);
-    const damaged = loadConfig(env, { gust_mph: "lots", sustained_mph: 900, auto_turn_on: "no" });
+    const damaged = loadConfig(env, { gust_mph: "lots", sustained_mph: 900, recorded_gust_checks: 0, auto_turn_on: "no" });
     assert.deepEqual(damaged, loadConfig(env));
     assert.throws(() => loadConfig({ ...ENV, AUTO_TURN_ON: "maybe" }), /AUTO_TURN_ON/);
   });

@@ -6,20 +6,21 @@
 //      continues as long as the threshold is reached anywhere in the look-ahead
 //      window, and plugs found on are switched off on every run. High wind further
 //      out than the lead time is shown on the dashboard only.
-//   2. Two-check gust rule (optional): the current gust is over its own limit on two
-//      checks in a row: hold the inflatables off straight away.
+//   2. Repeated gust rule (optional): the current gust is over its own limit on a set
+//      number of checks in a row (default 2): hold the inflatables off straight away.
 //   3. While holding, once the peak has stayed below the resume level for the calm
 //      period: the wind has passed. With automatic turn-on, switch back on the plugs
 //      this program switched off, and only those; otherwise just tell the user.
 //   4. Any failure (forecast, plug, notification) is reported, and alerts are sent
 //      once per failure streak rather than on every run.
 
+import { MAX_GUST_CHECKS } from "./config.js";
 import { GoveeError } from "./govee.js";
 import { NotifyError } from "./notify.js";
 import { WeatherError, firstTimeWhere, peakGust, peakSpeed, peakTime } from "./weather.js";
 
 // Checks closer together than this (someone tapping Refresh) count as one for the
-// two-check rule; checks further apart than the maximum are not "in a row".
+// repeated gust rule; checks further apart than the maximum are not "in a row".
 const STREAK_MIN_GAP_MS = 4 * 60 * 1000;
 const STREAK_MAX_GAP_MS = 15 * 60 * 1000;
 const TURN_ON_RETRY_MS = 60 * 60 * 1000; // keep trying a plug that does not answer for this long
@@ -32,7 +33,7 @@ export function newState() {
     last_action: null,
     last_action_at: null,
     alerted: [],
-    gust_count: 0, // checks in a row with the current gust over the two-check limit (stops at 2)
+    gust_count: 0, // checks in a row with the current gust over the repeated gust limit
     gust_at: null, // when the last of them was counted
     switched_off: [], // device IDs this program switched off and may switch back on
     turn_on_until: null, // the wind has passed; stop retrying the turn-on after this
@@ -50,7 +51,7 @@ export function normalizeState(raw) {
   for (const key of ["alerted", "switched_off"]) {
     state[key] = Array.isArray(raw[key]) ? raw[key].filter((k) => typeof k === "string") : [];
   }
-  if (raw.gust_count === 1 || raw.gust_count === 2) state.gust_count = raw.gust_count;
+  if (Number.isInteger(raw.gust_count) && raw.gust_count > 0) state.gust_count = raw.gust_count;
   return state;
 }
 
@@ -129,7 +130,7 @@ async function switchBackOn(devices, plug, states, mine, log) {
   return failed;
 }
 
-/** Count checks in a row with the current gust over the two-check limit. True at two. */
+/** Count checks in a row with the current gust over the repeated gust limit. True once there are enough. */
 function countGust(cfg, state, gust, now) {
   if (!cfg.recordedGustOn || !(gust > cfg.recordedGustMph)) {
     state.gust_count = 0;
@@ -141,13 +142,19 @@ function countGust(cfg, state, gust, now) {
     state.gust_count = 1;
     state.gust_at = iso(now);
   } else if (gap >= STREAK_MIN_GAP_MS) {
-    state.gust_count = 2;
+    state.gust_count = Math.min(state.gust_count + 1, MAX_GUST_CHECKS);
     state.gust_at = iso(now);
   }
-  return state.gust_count >= 2;
+  return state.gust_count >= cfg.recordedGustChecks;
 }
 
-/** Gusts must stay below this for the all-clear. Never above the two-check limit, or the plug would flip on and off. */
+/** "over 20 mph on 2 checks in a row" */
+function gustRuleText(cfg) {
+  const n = cfg.recordedGustChecks;
+  return `over ${mph(cfg.recordedGustMph)} mph on ${n === 1 ? "one check" : `${n} checks in a row`}`;
+}
+
+/** Gusts must stay below this for the all-clear. Never above the repeated gust limit, or the plug would flip on and off. */
 export function clearGustMph(cfg) {
   return cfg.recordedGustOn ? Math.min(cfg.resumeBelowMph, cfg.recordedGustMph) : cfg.resumeBelowMph;
 }
@@ -271,7 +278,7 @@ export async function runCheck(cfg, previous, now, { getOutlook, plug, notifier,
     const start = onset && onset > now ? `from about ${localClock(onset, offset)}` : "right now";
     const gusts =
       gustDue && !limitDue
-        ? `Gusts were over ${mph(cfg.recordedGustMph)} mph on 2 checks in a row (now ${mph(outlook.currentGust)} mph).`
+        ? `Gusts were ${gustRuleText(cfg)} (now ${mph(outlook.currentGust)} mph).`
         : `High wind (${limitsText(cfg)}) ${start}, peaking at ${mph(peakWind)} mph wind ` +
           `and ${mph(peak)} mph gusts.`;
 
@@ -395,12 +402,13 @@ export function buildStatus(cfg, state, now, outlook, problems, dryRun, upcoming
   let headline;
   let detail;
   const limits = limitsText(cfg);
-  const gustRule = cfg.recordedGustOn ? ` Also off if gusts are over ${mph(cfg.recordedGustMph)} mph on 2 checks in a row.` : "";
-  if (outlook && !state.hold && state.gust_count === 1) {
+  const gustRule = cfg.recordedGustOn ? ` Also off if gusts are ${gustRuleText(cfg)}.` : "";
+  if (outlook && !state.hold && cfg.recordedGustOn && state.gust_count > 0) {
+    const left = cfg.recordedGustChecks - state.gust_count;
     level = "watch";
     headline = `Gusts over ${mph(cfg.recordedGustMph)} mph`;
     detail =
-      `Gusts are ${mph(outlook.currentGust)} mph. If the next check is also over ${mph(cfg.recordedGustMph)} mph, ` +
+      `Gusts are ${mph(outlook.currentGust)} mph. If the next ${left === 1 ? "check is" : `${left} checks are`} also over ${mph(cfg.recordedGustMph)} mph, ` +
       `the inflatables will be turned off.`;
   } else if (outlook && upcoming) {
     const [onset, switchOffAt] = upcoming;
@@ -448,6 +456,7 @@ export function buildStatus(cfg, state, now, outlook, problems, dryRun, upcoming
     resume_below_sustained_mph: cfg.resumeBelowSustainedMph,
     recorded_gust_on: cfg.recordedGustOn,
     recorded_gust_mph: cfg.recordedGustMph,
+    recorded_gust_checks: cfg.recordedGustChecks,
     auto_turn_on: cfg.autoTurnOn,
     calm_minutes: cfg.calmMinutes,
     lookahead_hours: cfg.lookaheadHours,

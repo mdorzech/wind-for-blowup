@@ -37,10 +37,11 @@ RESUME_BELOW_MPH = "27"
 # ...for the whole look-ahead window, and have done so for this long.
 LOOKAHEAD_HOURS = "3"
 CALM_MINUTES = "30"
-# Two-check gust rule: also turn off, straight away, when the current gust is over
-# RECORDED_GUST_MPH on two checks in a row ("on" or "off").
+# Repeated gust rule: also turn off, straight away, when the current gust is over
+# RECORDED_GUST_MPH on RECORDED_GUST_CHECKS checks in a row ("on" or "off").
 RECORDED_GUST_RULE = "on"
 RECORDED_GUST_MPH = "20"
+RECORDED_GUST_CHECKS = "2"
 # After the all-clear, turn back on the plugs this monitor turned off ("on" or "off").
 AUTO_TURN_ON = "on"
 NTFY_SERVER = "https://ntfy.sh"

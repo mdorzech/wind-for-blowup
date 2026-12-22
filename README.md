@@ -64,7 +64,7 @@ Enter the `PUSH_CODE` once under **Controls** (turning on alerts also saves it o
 phone). **Save settings** takes effect at once, without a deploy, and is used instead
 of the matching values below; the all-clear levels are then 3 mph under each limit.
 **Turn inflatables on** works only when the monitor is not holding them off, no high
-wind is forecast in the look-ahead window, and gusts are not over the two-check limit.
+wind is forecast in the look-ahead window, and gusts are not over the repeated gust limit.
 
 ## Lock Screen widget
 
@@ -85,8 +85,9 @@ It shows gusts, wind, status and whether the plug is on, refreshing about every
 | `LEAD_MINUTES` | 30 | Switch off this long before the high wind is forecast |
 | `RESUME_BELOW_SUSTAINED_MPH` | 17 | Wind counts as passed once sustained wind is below this... |
 | `RESUME_BELOW_MPH` | 27 | ...and gusts are below this (or below `RECORDED_GUST_MPH`, if lower and that rule is on) |
-| `RECORDED_GUST_RULE` | on | Also switch off right away for high current gusts on two checks in a row |
-| `RECORDED_GUST_MPH` | 20 | The current gust must be over this |
+| `RECORDED_GUST_RULE` | on | Also switch off right away for high current gusts on several checks in a row |
+| `RECORDED_GUST_MPH` | 20 | The current gust must be over this... |
+| `RECORDED_GUST_CHECKS` | 2 | ...on this many checks in a row (1 to 12) |
 | `AUTO_TURN_ON` | on | After the all-clear, turn back on the plugs this program turned off |
 | `LOOKAHEAD_HOURS` | 3 | How far ahead to read the forecast; the all-clear needs this whole window calm |
 | `CALM_MINUTES` | 30 | How long it must stay calm before the all-clear |

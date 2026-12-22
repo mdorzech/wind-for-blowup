@@ -61,10 +61,12 @@ export function goveeApiKey(env) {
 // Saved in D1 and used instead of the matching [vars]. The all-clear levels follow
 // each limit, 3 mph below it.
 
-const LIMIT_SETTINGS = { sustained_mph: "Wind limit", gust_mph: "Gust limit", recorded_gust_mph: "Two-check gust limit" };
-const SWITCH_SETTINGS = { recorded_gust_on: "Two-check gust rule", auto_turn_on: "Automatic turn-on" };
+const LIMIT_SETTINGS = { sustained_mph: "Wind limit", gust_mph: "Gust limit", recorded_gust_mph: "Repeated gust limit" };
+const SWITCH_SETTINGS = { recorded_gust_on: "Repeated gust rule", auto_turn_on: "Automatic turn-on" };
 export const LIMIT_RANGE = [5, 100];
+export const MAX_GUST_CHECKS = 12; // an hour of checks
 
+const validChecks = (v) => Number.isInteger(v) && v >= 1 && v <= MAX_GUST_CHECKS;
 const validLimit = (v) => Number.isInteger(v) && v >= LIMIT_RANGE[0] && v <= LIMIT_RANGE[1];
 
 /** Saved settings; anything missing or damaged is dropped, so wrangler.toml applies. */
@@ -72,6 +74,7 @@ export function normalizeSettings(raw) {
   const out = {};
   if (!raw || typeof raw !== "object") return out;
   for (const key of Object.keys(LIMIT_SETTINGS)) if (validLimit(raw[key])) out[key] = raw[key];
+  if (validChecks(raw.recorded_gust_checks)) out.recorded_gust_checks = raw.recorded_gust_checks;
   for (const key of Object.keys(SWITCH_SETTINGS)) if (typeof raw[key] === "boolean") out[key] = raw[key];
   return out;
 }
@@ -82,6 +85,9 @@ export function parseSettings(raw) {
     if (!validLimit(raw?.[key])) {
       throw new ConfigError(`${label} must be a whole number from ${LIMIT_RANGE[0]} to ${LIMIT_RANGE[1]} mph`);
     }
+  }
+  if (!validChecks(raw.recorded_gust_checks)) {
+    throw new ConfigError(`Checks in a row must be a whole number from 1 to ${MAX_GUST_CHECKS}`);
   }
   for (const [key, label] of Object.entries(SWITCH_SETTINGS)) {
     if (typeof raw[key] !== "boolean") throw new ConfigError(`${label} must be on or off`);
@@ -95,6 +101,7 @@ function withSettings(env, raw) {
   if ("sustained_mph" in s) Object.assign(out, { SUSTAINED_THRESHOLD_MPH: s.sustained_mph, RESUME_BELOW_SUSTAINED_MPH: "" });
   if ("gust_mph" in s) Object.assign(out, { GUST_THRESHOLD_MPH: s.gust_mph, RESUME_BELOW_MPH: "" });
   if ("recorded_gust_mph" in s) out.RECORDED_GUST_MPH = s.recorded_gust_mph;
+  if ("recorded_gust_checks" in s) out.RECORDED_GUST_CHECKS = s.recorded_gust_checks;
   if ("recorded_gust_on" in s) out.RECORDED_GUST_RULE = s.recorded_gust_on ? "on" : "off";
   if ("auto_turn_on" in s) out.AUTO_TURN_ON = s.auto_turn_on ? "on" : "off";
   return out;
@@ -107,6 +114,7 @@ export function settingsInUse(cfg) {
     gust_mph: cfg.gustThresholdMph,
     recorded_gust_on: cfg.recordedGustOn,
     recorded_gust_mph: cfg.recordedGustMph,
+    recorded_gust_checks: cfg.recordedGustChecks,
     auto_turn_on: cfg.autoTurnOn,
   };
 }
@@ -136,6 +144,7 @@ export function loadConfig(baseEnv, settings = null) {
   }
   const recordedGust = number(env, "RECORDED_GUST_MPH", 20);
   if (recordedGust < 1 || recordedGust > 150) throw new ConfigError("RECORDED_GUST_MPH must be between 1 and 150");
+  const gustChecks = whole(number(env, "RECORDED_GUST_CHECKS", 2), "RECORDED_GUST_CHECKS", 1, MAX_GUST_CHECKS);
   const lookahead = whole(number(env, "LOOKAHEAD_HOURS", 3), "LOOKAHEAD_HOURS", 1, 48);
   const lead = whole(number(env, "LEAD_MINUTES", 30), "LEAD_MINUTES", 0, lookahead * 60);
   const calm = whole(number(env, "CALM_MINUTES", 30), "CALM_MINUTES", 0, 1440);
@@ -159,6 +168,7 @@ export function loadConfig(baseEnv, settings = null) {
     resumeBelowSustainedMph: resumeSustained,
     recordedGustOn: onOff(env, "RECORDED_GUST_RULE"),
     recordedGustMph: recordedGust,
+    recordedGustChecks: gustChecks,
     autoTurnOn: onOff(env, "AUTO_TURN_ON"),
     lookaheadHours: lookahead,
     leadMinutes: lead,

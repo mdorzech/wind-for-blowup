@@ -327,12 +327,16 @@
           <span class="unit"><input id="set-gust" type="number" inputmode="numeric" min="5" max="100" step="1" required>mph</span>
         </div>
         <div class="field">
-          <label for="set-rule">Two-check gust rule<small>Turns off right away when gusts are over the limit below on 2 checks in a row</small></label>
+          <label for="set-rule">Repeated gust rule<small>Turns off right away when gusts stay over the limit below for this many checks in a row</small></label>
           <input id="set-rule" type="checkbox">
         </div>
         <div class="field">
-          <label for="set-recorded">Two-check gust limit</label>
+          <label for="set-recorded">Repeated gust limit</label>
           <span class="unit"><input id="set-recorded" type="number" inputmode="numeric" min="5" max="100" step="1" required>mph</span>
+        </div>
+        <div class="field">
+          <label for="set-checks">Checks in a row<small>1 to 12, about 5 minutes apart</small></label>
+          <span class="unit"><input id="set-checks" type="number" inputmode="numeric" min="1" max="12" step="1" required>checks</span>
         </div>
         <div class="field">
           <label for="set-auto">Turn back on automatically<small>After the all-clear, day or night, if Wind Watch turned them off</small></label>
@@ -606,7 +610,8 @@
 
     $("rule-off").textContent = s.lead_minutes + " minutes before " +
       (hasWindLimit ? "wind reaches " + round(windLimit) + " mph or " : "") + "gusts reach " + round(limit) + " mph" +
-      (s.recorded_gust_on ? ", or right away when gusts are over " + round(s.recorded_gust_mph) + " mph on 2 checks in a row" : "");
+      (s.recorded_gust_on ? ", or right away when gusts are over " + round(s.recorded_gust_mph) + " mph on " +
+        (s.recorded_gust_checks === 1 ? "one check" : s.recorded_gust_checks + " checks in a row") : "");
     $("rule-on").textContent = s.auto_turn_on
       ? "Automatically after " + s.calm_minutes + " calm minutes, if Wind Watch turned them off. Or by you, under Controls."
       : "By you, here or in the Govee app";
@@ -875,12 +880,13 @@
     }).catch(function () { if (state.status) { renderStatus(state.status); } });
   });
 
-  function syncRule() { $("set-recorded").disabled = !$("set-rule").checked; }
+  function syncRule() { $("set-recorded").disabled = $("set-checks").disabled = !$("set-rule").checked; }
   function fillSettings(s) {
     $("set-sustained").value = s.sustained_mph === null ? "" : s.sustained_mph;
     $("set-gust").value = s.gust_mph;
     $("set-rule").checked = s.recorded_gust_on;
     $("set-recorded").value = s.recorded_gust_mph;
+    $("set-checks").value = s.recorded_gust_checks;
     $("set-auto").checked = s.auto_turn_on;
     syncRule();
     $("settings-save").disabled = false;
@@ -891,6 +897,7 @@
     var settings = {
       sustained_mph: Number($("set-sustained").value), gust_mph: Number($("set-gust").value),
       recorded_gust_on: $("set-rule").checked, recorded_gust_mph: Number($("set-recorded").value),
+      recorded_gust_checks: Number($("set-checks").value),
       auto_turn_on: $("set-auto").checked
     };
     $("settings-save").disabled = true;

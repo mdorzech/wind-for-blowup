@@ -205,7 +205,7 @@ describe("sustained wind limit (25 mph wind or 35 mph gusts)", () => {
   });
 });
 
-describe("two-check gust rule", () => {
+describe("repeated gust rule", () => {
   const rule = { gustThresholdMph: 30, resumeBelowMph: 27, recordedGustOn: true };
   const later = (m) => new Date(NOW.getTime() + m * 60000);
 
@@ -231,6 +231,21 @@ describe("two-check gust rule", () => {
     assert.deepEqual(again.plug.offCalls, []);
     const off = await check({ ...rule, recordedGustOn: false, state: one, now: later(5), outlook: makeOutlook(22) });
     assert.deepEqual(off.plug.offCalls, []);
+  });
+
+  it("waits for the number of checks in the settings", async () => {
+    let state = newState();
+    for (let i = 0; i < 4; i += 1) {
+      const r = await check({ ...rule, recordedGustChecks: 4, state, now: later(i * 5), outlook: makeOutlook(22) });
+      state = r.state;
+      assert.equal(r.plug.offCalls.length, i === 3 ? 1 : 0, `check ${i + 1}`);
+      if (i === 0) assert.match(r.status.detail, /next 3 checks are also over 20 mph/);
+      if (i === 2) assert.match(r.status.detail, /next check is also over 20 mph/);
+      if (i === 3) assert.match(r.notifier.sent[0].message, /on 4 checks in a row/);
+    }
+    const one = await check({ ...rule, recordedGustChecks: 1, outlook: makeOutlook(22) });
+    assert.equal(one.plug.offCalls.length, 1);
+    assert.match(one.notifier.sent[0].message, /on one check \(now/);
   });
 
   it("counts quick refreshes once and starts over after missed checks", async () => {

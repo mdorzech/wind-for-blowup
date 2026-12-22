@@ -112,7 +112,7 @@ describe("worker", () => {
 
   const send = (path, body) =>
     new Request(`https://wind.example${path}`, { method: "POST", body: JSON.stringify(body) });
-  const LIMITS = { sustained_mph: 15, gust_mph: 28, recorded_gust_on: false, recorded_gust_mph: 20, auto_turn_on: true };
+  const LIMITS = { sustained_mph: 15, gust_mph: 28, recorded_gust_on: false, recorded_gust_mph: 20, recorded_gust_checks: 3, auto_turn_on: true };
 
   it("saves settings with the right code only, and uses them at once", async () => {
     const { env, deps } = setup(makeOutlook(25));
@@ -126,6 +126,11 @@ describe("worker", () => {
     const bad = await handleRequest(send("/api/settings", { code: "sesame", settings: { ...LIMITS, gust_mph: 0 } }), env, opts);
     assert.equal(bad.status, 400);
     assert.match((await bad.json()).error, /Gust limit/);
+
+    for (const n of [0, 13, 1.5, undefined]) {
+      const settings = { ...LIMITS, recorded_gust_checks: n };
+      assert.equal((await handleRequest(send("/api/settings", { code: "sesame", settings }), env, opts)).status, 400);
+    }
 
     const ok = await handleRequest(send("/api/settings", { code: "sesame", settings: LIMITS }), env, opts);
     assert.deepEqual(await ok.json(), { ok: true, settings: LIMITS, applied: true });

@@ -21,6 +21,7 @@ export function makeConfig(overrides = {}) {
     calmMinutes: 30,
     recordedGustOn: false,
     recordedGustMph: 20,
+    recordedGustChecks: 2,
     autoTurnOn: false,
     goveeApiKey: "test-key",
     devices: [PLUG_A],
