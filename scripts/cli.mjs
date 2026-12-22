@@ -12,11 +12,11 @@ import { fetchOutlook } from "../src/weather.js";
 import { b64urlEncode, generateVapidKeys } from "../src/webpush.js";
 
 const TOML_DEFAULTS = {
-  SUSTAINED_THRESHOLD_MPH: "25",
-  GUST_THRESHOLD_MPH: "35",
+  SUSTAINED_THRESHOLD_MPH: "20",
+  GUST_THRESHOLD_MPH: "30",
   LEAD_MINUTES: "30",
-  RESUME_BELOW_SUSTAINED_MPH: "22",
-  RESUME_BELOW_MPH: "32",
+  RESUME_BELOW_SUSTAINED_MPH: "17",
+  RESUME_BELOW_MPH: "27",
   LOOKAHEAD_HOURS: "3",
   CALM_MINUTES: "30",
 };
