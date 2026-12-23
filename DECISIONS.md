@@ -28,3 +28,4 @@
 | 2026-12-22 | While the two-check rule is on, the all-clear also needs gusts under its limit | Otherwise the plug would be turned on and straight off again |
 | 2026-12-22 | Limits and rules editable in the app, stored in D1, protected by the existing `PUSH_CODE` | Owner's request; the address is public |
 | 2026-12-22 | All-clear after 2 good checks in a row; replaces the 30-minute calm period and the calm 3-hour forecast | Owner's request. It still waits while high wind is due within the lead time, or the plug would go straight off again |
+| 2026-12-22 | Repeated gust limit raised from 20 to 25 mph | Owner's choice, to stop on/off switching with gusts near 20 mph |

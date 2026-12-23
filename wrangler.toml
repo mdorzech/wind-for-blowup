@@ -41,7 +41,7 @@ LOOKAHEAD_HOURS = "3"
 # Repeated gust rule: also turn off, straight away, when the current gust is over
 # RECORDED_GUST_MPH on RECORDED_GUST_CHECKS checks in a row ("on" or "off").
 RECORDED_GUST_RULE = "on"
-RECORDED_GUST_MPH = "20"
+RECORDED_GUST_MPH = "25"
 RECORDED_GUST_CHECKS = "2"
 # After the all-clear, turn back on the plugs this monitor turned off ("on" or "off").
 AUTO_TURN_ON = "on"

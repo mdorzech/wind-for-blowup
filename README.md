@@ -6,7 +6,7 @@ A free Cloudflare Worker checks the 15-minute wind forecast for your home
 (Open-Meteo) every 5 minutes. When sustained wind is forecast to reach 20 mph or gusts 30 mph, it switches
 your Govee smart plug off 30 minutes beforehand (or straight away if it is already
 that windy) and sends a push notification to your phone. It also switches off right
-away when the current gust is over 20 mph on two checks in a row. When the wind has
+away when the current gust is over 25 mph on two checks in a row. When the wind has
 passed, it turns back on the plugs it turned off and tells you. Plugs that were
 already off before the wind stay off.
 
@@ -85,7 +85,7 @@ It shows gusts, wind, status and whether the plug is on, refreshing about every
 | `RESUME_BELOW_SUSTAINED_MPH` | 17 | Wind counts as passed once the current sustained wind is below this... |
 | `RESUME_BELOW_MPH` | 27 | ...and current gusts are below this (or below `RECORDED_GUST_MPH`, if lower and that rule is on) |
 | `RECORDED_GUST_RULE` | on | Also switch off right away for high current gusts on several checks in a row |
-| `RECORDED_GUST_MPH` | 20 | The current gust must be over this... |
+| `RECORDED_GUST_MPH` | 25 | The current gust must be over this... |
 | `RECORDED_GUST_CHECKS` | 2 | ...on this many checks in a row (1 to 12) |
 | `AUTO_TURN_ON` | on | After the all-clear, turn back on the plugs this program turned off |
 | `LOOKAHEAD_HOURS` | 3 | How far ahead to read and show the forecast |
