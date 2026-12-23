@@ -156,7 +156,7 @@ describe("worker", () => {
     assert.equal(calm.env.DB.doc("history").events.at(-1).text, "Inflatables turned on from the app");
     assert.equal(calm.env.DB.doc("lock"), undefined);
 
-    for (const outlook of [makeOutlook(30), makeOutlook(5, 5, 5, 5, 5, 30)]) {
+    for (const outlook of [makeOutlook(30), makeOutlook(5, 5, 30)]) {
       const windy = setup(outlook);
       windy.env.PUSH_CODE = "sesame";
       const res = await handleRequest(send("/api/turn-on", { code: "sesame" }), windy.env, { now: NOW, deps: windy.deps, log: quiet });

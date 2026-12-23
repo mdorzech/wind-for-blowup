@@ -23,7 +23,7 @@ describe("config", () => {
     assert.equal(cfg.resumeBelowMph, 17);
     assert.equal(cfg.lookaheadHours, 3);
     assert.equal(cfg.leadMinutes, 30);
-    assert.equal(cfg.calmMinutes, 30);
+    assert.equal(cfg.calmChecks, 2);
     assert.equal(cfg.ntfyServer, "https://ntfy.sh");
     assert.deepEqual(cfg.devices, [{ sku: "H5080", device: "AA:BB:CC:DD:EE:FF:00:11" }]);
   });
@@ -37,7 +37,7 @@ describe("config", () => {
       [{ LOOKAHEAD_HOURS: "2.5" }, "LOOKAHEAD_HOURS"],
       [{ LEAD_MINUTES: "-5" }, "LEAD_MINUTES"],
       [{ LOOKAHEAD_HOURS: "1", LEAD_MINUTES: "90" }, "LEAD_MINUTES"],
-      [{ CALM_MINUTES: "-1" }, "CALM_MINUTES"],
+      [{ CALM_CHECKS: "0" }, "CALM_CHECKS"],
       [{ NTFY_SERVER: "http://ntfy.sh" }, "NTFY_SERVER"],
       [{ STATUS_PAGE_URL: "javascript:alert(1)" }, "STATUS_PAGE_URL"],
       [{ LATITUDE: "" }, "LATITUDE"],
