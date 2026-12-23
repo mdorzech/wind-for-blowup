@@ -1,6 +1,6 @@
 {
   "name": "wind-watch",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "description": "Turns inflatable decorations off (Govee smart plug) before high wind arrives, and back on after it passes.",
   "type": "module",

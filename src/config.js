@@ -64,9 +64,9 @@ export function goveeApiKey(env) {
 const LIMIT_SETTINGS = { sustained_mph: "Wind limit", gust_mph: "Gust limit", recorded_gust_mph: "Repeated gust limit" };
 const SWITCH_SETTINGS = { recorded_gust_on: "Repeated gust rule", auto_turn_on: "Automatic turn-on" };
 export const LIMIT_RANGE = [5, 100];
-export const MAX_GUST_CHECKS = 12; // an hour of checks
+export const MAX_CHECKS = 12; // an hour of checks
 
-const validChecks = (v) => Number.isInteger(v) && v >= 1 && v <= MAX_GUST_CHECKS;
+const validChecks = (v) => Number.isInteger(v) && v >= 1 && v <= MAX_CHECKS;
 const validLimit = (v) => Number.isInteger(v) && v >= LIMIT_RANGE[0] && v <= LIMIT_RANGE[1];
 
 /** Saved settings; anything missing or damaged is dropped, so wrangler.toml applies. */
@@ -87,7 +87,7 @@ export function parseSettings(raw) {
     }
   }
   if (!validChecks(raw.recorded_gust_checks)) {
-    throw new ConfigError(`Checks in a row must be a whole number from 1 to ${MAX_GUST_CHECKS}`);
+    throw new ConfigError(`Checks in a row must be a whole number from 1 to ${MAX_CHECKS}`);
   }
   for (const [key, label] of Object.entries(SWITCH_SETTINGS)) {
     if (typeof raw[key] !== "boolean") throw new ConfigError(`${label} must be on or off`);
@@ -144,10 +144,10 @@ export function loadConfig(baseEnv, settings = null) {
   }
   const recordedGust = number(env, "RECORDED_GUST_MPH", 20);
   if (recordedGust < 1 || recordedGust > 150) throw new ConfigError("RECORDED_GUST_MPH must be between 1 and 150");
-  const gustChecks = whole(number(env, "RECORDED_GUST_CHECKS", 2), "RECORDED_GUST_CHECKS", 1, MAX_GUST_CHECKS);
+  const gustChecks = whole(number(env, "RECORDED_GUST_CHECKS", 2), "RECORDED_GUST_CHECKS", 1, MAX_CHECKS);
   const lookahead = whole(number(env, "LOOKAHEAD_HOURS", 3), "LOOKAHEAD_HOURS", 1, 48);
   const lead = whole(number(env, "LEAD_MINUTES", 30), "LEAD_MINUTES", 0, lookahead * 60);
-  const calm = whole(number(env, "CALM_MINUTES", 30), "CALM_MINUTES", 0, 1440);
+  const calmChecks = whole(number(env, "CALM_CHECKS", 2), "CALM_CHECKS", 1, MAX_CHECKS);
 
   const ntfyServer = (text(env, "NTFY_SERVER") || "https://ntfy.sh").replace(/\/+$/, "");
   if (!ntfyServer.startsWith("https://")) throw new ConfigError("NTFY_SERVER must start with https://");
@@ -172,7 +172,7 @@ export function loadConfig(baseEnv, settings = null) {
     autoTurnOn: onOff(env, "AUTO_TURN_ON"),
     lookaheadHours: lookahead,
     leadMinutes: lead,
-    calmMinutes: calm,
+    calmChecks,
     goveeApiKey: goveeApiKey(env),
     devices: parseDevices(env.GOVEE_DEVICES),
     ntfyServer,

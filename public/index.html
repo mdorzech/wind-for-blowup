@@ -613,12 +613,13 @@
       (s.recorded_gust_on ? ", or right away when gusts are over " + round(s.recorded_gust_mph) + " mph on " +
         (s.recorded_gust_checks === 1 ? "one check" : s.recorded_gust_checks + " checks in a row") : "");
     $("rule-on").textContent = s.auto_turn_on
-      ? "Automatically after " + s.calm_minutes + " calm minutes, if Wind Watch turned them off. Or by you, under Controls."
+      ? "Automatically after the all-clear, if Wind Watch turned them off. Or by you, under Controls."
       : "By you, here or in the Govee app";
     renderTurnOn(s, stale);
-    $("rule-clear").textContent = "Gusts stay under " + round(s.resume_below_mph) + " mph" +
+    $("rule-clear").textContent = "Gusts under " + round(s.resume_below_mph) + " mph" +
       (hasWindLimit ? " and wind under " + round(s.resume_below_sustained_mph) + " mph" : "") +
-      " for the next " + s.lookahead_hours + " h";
+      " on " + (s.calm_checks === 1 ? "one check" : s.calm_checks + " checks in a row") +
+      ", with no high wind due within " + s.lead_minutes + " minutes";
   }
 
   /* ---------- controls ------------------------------------------------ */
@@ -632,8 +633,11 @@
       text = "Held off for wind. You can turn them on here after the all-clear" +
         (s.auto_turn_on ? ", or they come back on by themselves if Wind Watch turned them off." : ".");
     }
-    else if (s.high_wind_at || gusty) { text = "Too windy to turn on: " + (gusty ? "gusts are high right now." : "high wind is forecast in the next few hours."); }
-    else { ready = true; }
+    else if (gusty) { text = "Too windy to turn on: gusts are high right now."; }
+    else {
+      ready = true;
+      if (s.high_wind_at) { text = "You can turn them on, but they will go off again at about " + fmtTime(new Date(s.switch_off_at)) + " for high wind."; }
+    }
     $("turn-on-text").textContent = text;
     $("turn-on").disabled = turningOn || !ready;
   }

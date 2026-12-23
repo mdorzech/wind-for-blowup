@@ -2,19 +2,19 @@
 //
 // The rules, in order:
 //   1. Wind or gusts at their limit now, or forecast to reach it within the lead
-//      time (default 30 minutes): hold the inflatables off. While holding, the hold
-//      continues as long as the threshold is reached anywhere in the look-ahead
-//      window, and plugs found on are switched off on every run. High wind further
+//      time (default 30 minutes): hold the inflatables off. While that is
+//      so, plugs found on are switched off on every run. High wind further
 //      out than the lead time is shown on the dashboard only.
 //   2. Repeated gust rule (optional): the current gust is over its own limit on a set
 //      number of checks in a row (default 2): hold the inflatables off straight away.
-//   3. While holding, once the peak has stayed below the resume level for the calm
-//      period: the wind has passed. With automatic turn-on, switch back on the plugs
+//   3. While holding, once the current wind and gusts have been below the resume
+//      levels on enough checks in a row (default 2). The forecast matters here only
+//      through rule 1: the wind has passed. With automatic turn-on, switch back on the plugs
 //      this program switched off, and only those; otherwise just tell the user.
 //   4. Any failure (forecast, plug, notification) is reported, and alerts are sent
 //      once per failure streak rather than on every run.
 
-import { MAX_GUST_CHECKS } from "./config.js";
+import { MAX_CHECKS } from "./config.js";
 import { GoveeError } from "./govee.js";
 import { NotifyError } from "./notify.js";
 import { WeatherError, firstTimeWhere, peakGust, peakSpeed, peakTime } from "./weather.js";
@@ -29,7 +29,8 @@ export function newState() {
   return {
     hold: false,
     hold_since: null,
-    calm_since: null,
+    calm_count: 0, // checks in a row that were good enough for the all-clear
+    calm_at: null, // when the last of them was counted
     last_action: null,
     last_action_at: null,
     alerted: [],
@@ -45,13 +46,15 @@ export function normalizeState(raw) {
   const state = newState();
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return state;
   state.hold = raw.hold === true;
-  for (const key of ["hold_since", "calm_since", "last_action", "last_action_at", "gust_at", "turn_on_until"]) {
+  for (const key of ["hold_since", "calm_at", "last_action", "last_action_at", "gust_at", "turn_on_until"]) {
     state[key] = typeof raw[key] === "string" ? raw[key] : null;
   }
   for (const key of ["alerted", "switched_off"]) {
     state[key] = Array.isArray(raw[key]) ? raw[key].filter((k) => typeof k === "string") : [];
   }
-  if (Number.isInteger(raw.gust_count) && raw.gust_count > 0) state.gust_count = raw.gust_count;
+  for (const key of ["gust_count", "calm_count"]) {
+    if (Number.isInteger(raw[key]) && raw[key] > 0) state[key] = raw[key];
+  }
   return state;
 }
 
@@ -137,15 +140,27 @@ function countGust(cfg, state, gust, now) {
     state.gust_at = null;
     return false;
   }
-  const gap = now.getTime() - Date.parse(state.gust_at ?? "");
-  if (!state.gust_count || !(gap <= STREAK_MAX_GAP_MS)) {
-    state.gust_count = 1;
-    state.gust_at = iso(now);
+  return addToStreak(state, "gust", now) >= cfg.recordedGustChecks;
+}
+
+/** Count this check in a streak ("gust" or "calm") and return its length. */
+function addToStreak(state, name, now) {
+  const count = `${name}_count`;
+  const at = `${name}_at`;
+  const gap = now.getTime() - Date.parse(state[at] ?? "");
+  if (!state[count] || !(gap <= STREAK_MAX_GAP_MS)) {
+    state[count] = 1;
+    state[at] = iso(now);
   } else if (gap >= STREAK_MIN_GAP_MS) {
-    state.gust_count = Math.min(state.gust_count + 1, MAX_GUST_CHECKS);
-    state.gust_at = iso(now);
+    state[count] = Math.min(state[count] + 1, MAX_CHECKS);
+    state[at] = iso(now);
   }
-  return state.gust_count >= cfg.recordedGustChecks;
+  return state[count];
+}
+
+function endCalm(state) {
+  state.calm_count = 0;
+  state.calm_at = null;
 }
 
 /** "over 20 mph on 2 checks in a row" */
@@ -222,7 +237,6 @@ export async function runCheck(cfg, previous, now, { getOutlook, plug, notifier,
   const offset = outlook.utcOffsetSeconds;
   const windyNow = isHigh(outlook.currentSpeed, outlook.currentGust);
   const onset = windyNow ? null : firstTimeWhere(outlook, isHigh);
-  const highAhead = windyNow || onset !== null;
   const leadMs = cfg.leadMinutes * 60 * 1000;
   const limitDue = windyNow || (onset !== null && onset.getTime() - now.getTime() <= leadMs);
   const gustDue = countGust(cfg, state, outlook.currentGust, now);
@@ -232,11 +246,13 @@ export async function runCheck(cfg, previous, now, { getOutlook, plug, notifier,
       `${onset ? `, reaching a limit at ${localClock(onset, offset)}` : ""}`,
   );
 
+  // Current readings only: the owner chose not to wait for the forecast to clear.
   const calm =
-    peak < clearGustMph(cfg) && (cfg.sustainedThresholdMph === null || peakWind < cfg.resumeBelowSustainedMph);
+    outlook.currentGust < clearGustMph(cfg) &&
+    (cfg.sustainedThresholdMph === null || outlook.currentSpeed < cfg.resumeBelowSustainedMph);
   const passed =
-    `${resumeText(cfg)} for the next ${cfg.lookaheadHours} hours (peak wind ${mph(peakWind)} mph, ` +
-    `gusts ${mph(peak)} mph).`;
+    `Wind is now ${mph(outlook.currentSpeed)} mph with gusts of ${mph(outlook.currentGust)} mph.` +
+    (onset ? ` High wind is forecast again at about ${localClock(onset, offset)}.` : "");
 
   /** The wind has passed: switch our plugs back on, retrying on later checks while it stays calm. */
   async function finishTurnOn() {
@@ -268,11 +284,11 @@ export async function runCheck(cfg, previous, now, { getOutlook, plug, notifier,
     await send("Wind has passed: inflatables back on", passed, { tag: "white_check_mark" });
   }
 
-  if (limitDue || gustDue || (state.hold && highAhead)) {
+  if (limitDue || gustDue) {
     // --- rules 1 and 2: windy now or within the lead time -> hold off -------
     const entering = !state.hold;
     state.hold = true;
-    state.calm_since = null;
+    endCalm(state);
     if (entering) state.hold_since = iso(now);
     const { switched, failed } = await switchOff(cfg.devices, plug, dryRun, plugs, state.switched_off, log);
     const start = onset && onset > now ? `from about ${localClock(onset, offset)}` : "right now";
@@ -312,14 +328,11 @@ export async function runCheck(cfg, previous, now, { getOutlook, plug, notifier,
   } else if (state.hold) {
     // --- rule 3: holding -> wait for calm, then turn back on or tell the user -
     if (calm) {
-      const parsed = Date.parse(state.calm_since ?? "");
-      const calmStart = Number.isFinite(parsed) ? new Date(parsed) : now;
-      state.calm_since = iso(calmStart);
-      if (now.getTime() - calmStart.getTime() >= cfg.calmMinutes * 60 * 1000) {
+      if (addToStreak(state, "calm", now) >= cfg.calmChecks) {
         const release = () => {
           state.hold = false;
           state.hold_since = null;
-          state.calm_since = null;
+          endCalm(state);
           clearAlert("plug");
         };
         if (cfg.autoTurnOn && state.switched_off.length) {
@@ -342,7 +355,7 @@ export async function runCheck(cfg, previous, now, { getOutlook, plug, notifier,
         }
       }
     } else {
-      state.calm_since = null; // between resume level and limit: keep waiting
+      endCalm(state); // between resume level and limit: keep waiting
     }
   }
 
@@ -367,8 +380,9 @@ export function limitsText(cfg) {
 }
 
 function resumeText(cfg) {
-  const gusts = `Gusts should stay under ${mph(clearGustMph(cfg))} mph`;
-  return cfg.sustainedThresholdMph === null ? gusts : `${gusts} and wind under ${mph(cfg.resumeBelowSustainedMph)} mph`;
+  const gusts = `gusts under ${mph(clearGustMph(cfg))} mph`;
+  const both = cfg.sustainedThresholdMph === null ? gusts : `${gusts} and wind under ${mph(cfg.resumeBelowSustainedMph)} mph`;
+  return `${both} on ${cfg.calmChecks === 1 ? "one check" : `${cfg.calmChecks} checks in a row`}`;
 }
 
 /**
@@ -380,7 +394,7 @@ export function turnOnBlock(status, now) {
   if (!(age < 15 * 60 * 1000)) return "There is no recent wind check. Try again in a few minutes.";
   if (status.current_gust_mph === null || status.current_gust_mph === undefined) return "The wind forecast is not available right now.";
   if (status.hold) return "It is still too windy. This works after the all-clear.";
-  if (status.high_wind_at) return "High wind is forecast in the next few hours.";
+  if (status.switch_off_at && Date.parse(status.switch_off_at) <= now.getTime()) return "High wind is due very soon.";
   if (status.recorded_gust_on && status.current_gust_mph > status.recorded_gust_mph) {
     return `Gusts are over ${mph(status.recorded_gust_mph)} mph right now.`;
   }
@@ -424,9 +438,11 @@ export function buildStatus(cfg, state, now, outlook, problems, dryRun, upcoming
   } else if (state.hold) {
     level = "hold";
     headline = "Inflatables held off for wind";
-    detail = state.calm_since
-      ? "Wind is easing. You will be notified once it has stayed calm."
-      : `Peak wind ${mph(peakSpeed(outlook))} mph, gusts ${mph(peakGust(outlook))} mph. Limits: ${limits}.${gustRule}`;
+    detail = state.calm_count
+      ? `Wind has eased: ${state.calm_count} of ${cfg.calmChecks} good checks in a row needed for the all-clear.`
+      : `Wind is ${mph(outlook.currentSpeed)} mph with gusts of ${mph(outlook.currentGust)} mph; the next ${cfg.lookaheadHours} hours ` +
+        `reach ${mph(peakSpeed(outlook))} mph and ${mph(peakGust(outlook))} mph. The all-clear needs ${resumeText(cfg)}, ` +
+        `with no high wind due within ${cfg.leadMinutes} minutes.`;
   } else {
     level = "ok";
     headline = "Wind is fine";
@@ -458,7 +474,7 @@ export function buildStatus(cfg, state, now, outlook, problems, dryRun, upcoming
     recorded_gust_mph: cfg.recordedGustMph,
     recorded_gust_checks: cfg.recordedGustChecks,
     auto_turn_on: cfg.autoTurnOn,
-    calm_minutes: cfg.calmMinutes,
+    calm_checks: cfg.calmChecks,
     lookahead_hours: cfg.lookaheadHours,
     lead_minutes: cfg.leadMinutes,
     high_wind_at: upcoming ? iso(upcoming[0]) : null,

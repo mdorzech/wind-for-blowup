@@ -27,3 +27,4 @@
 | 2026-12-22 | Turns back on by itself after the all-clear, and from a button; replaces "never switches on" | Owner's choice. Automatic turn-on covers only plugs seen on and switched off by the monitor |
 | 2026-12-22 | While the two-check rule is on, the all-clear also needs gusts under its limit | Otherwise the plug would be turned on and straight off again |
 | 2026-12-22 | Limits and rules editable in the app, stored in D1, protected by the existing `PUSH_CODE` | Owner's request; the address is public |
+| 2026-12-22 | All-clear after 2 good checks in a row; replaces the 30-minute calm period and the calm 3-hour forecast | Owner's request. It still waits while high wind is due within the lead time, or the plug would go straight off again |

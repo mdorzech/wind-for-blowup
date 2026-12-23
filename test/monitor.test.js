@@ -22,6 +22,7 @@ async function check({ state, outlook, plug, notifier, now = NOW, error, dryRun 
 
 const held = (extra = {}) => ({ ...newState(), hold: true, hold_since: "2026-12-01T17:00:00Z", ...extra });
 const minutesBefore = (m) => new Date(NOW.getTime() - m * 60000).toISOString();
+const oneGood = { calm_count: 1, calm_at: minutesBefore(5) };
 
 describe("windy", () => {
   it("turns the plug off when gusts reach the limit within the lead time, and notifies", async () => {
@@ -97,28 +98,36 @@ describe("windy", () => {
     assert.deepEqual(r.notifier.titles, ["Inflatables turned off again"]);
   });
 
-  it("keeps holding while more wind is forecast beyond the lead time", async () => {
+  it("gives the all-clear when more wind is forecast beyond the lead time, and says so", async () => {
     const r = await check({
-      state: held(),
+      state: held(oneGood),
       outlook: makeOutlook(5, 10, 10, 10, 10, 10, 10, 25),
       plug: new FakePlug({ on: false }),
     });
+    assert.equal(r.state.hold, false);
+    assert.equal(r.status.level, "watch");
+    assert.match(r.notifier.sent[0].message, /High wind is forecast again at about 1:30 PM/);
+  });
+
+  it("keeps holding while high wind is due within the lead time", async () => {
+    const r = await check({ state: held(oneGood), outlook: makeOutlook(5, 10, 10, 25), plug: new FakePlug({ on: false }) });
     assert.equal(r.state.hold, true);
-    assert.equal(r.status.level, "hold");
+    assert.equal(r.state.calm_count, 0);
   });
 });
 
 describe("recovery", () => {
-  it("starts the calm clock without notifying", async () => {
+  it("counts the first good check without notifying", async () => {
     const r = await check({ state: held(), outlook: makeOutlook(8, 9, 10) });
     assert.equal(r.state.hold, true);
-    assert.equal(r.state.calm_since, NOW.toISOString());
+    assert.equal(r.state.calm_count, 1);
+    assert.match(r.status.detail, /1 of 2 good checks in a row/);
     assert.deepEqual(r.notifier.sent, []);
   });
 
-  it("sends the all-clear after the calm period and switches nothing when automatic turn-on is off", async () => {
+  it("sends the all-clear on the second good check in a row and switches nothing when automatic turn-on is off", async () => {
     const r = await check({
-      state: held({ calm_since: minutesBefore(30), switched_off: [PLUG_A.device] }),
+      state: held({ ...oneGood, switched_off: [PLUG_A.device] }),
       outlook: makeOutlook(8, 9, 10),
       plug: new FakePlug({ on: false }),
     });
@@ -131,20 +140,29 @@ describe("recovery", () => {
     assert.equal(r.status.level, "ok");
   });
 
-  it("keeps waiting before the calm period ends", async () => {
-    const r = await check({ state: held({ calm_since: minutesBefore(29) }), outlook: makeOutlook(8) });
+  it("counts quick refreshes once and starts over after missed checks", async () => {
+    for (const m of [1, 40]) {
+      const r = await check({ state: held({ calm_count: 1, calm_at: minutesBefore(m) }), outlook: makeOutlook(8) });
+      assert.equal(r.state.hold, true);
+      assert.equal(r.state.calm_count, 1);
+    }
+  });
+
+  it("waits for the number of good checks in the settings", async () => {
+    const r = await check({ calmChecks: 3, state: held(oneGood), outlook: makeOutlook(8) });
     assert.equal(r.state.hold, true);
     assert.deepEqual(r.notifier.sent, []);
   });
 
-  it("restarts the clock between the resume level and the limit", async () => {
-    const r = await check({ state: held({ calm_since: minutesBefore(29) }), outlook: makeOutlook(8, 18) });
-    assert.equal(r.state.calm_since, null);
+  it("starts over between the resume level and the limit", async () => {
+    const r = await check({ state: held(oneGood), outlook: makeOutlook(18, 8) });
+    assert.equal(r.state.calm_count, 0);
+    assert.equal(r.state.hold, true);
   });
 
   it("retries an undelivered all-clear next time", async () => {
     const r = await check({
-      state: held({ calm_since: minutesBefore(60) }),
+      state: held(oneGood),
       outlook: makeOutlook(5),
       notifier: new FakeNotifier({ fails: true }),
     });
@@ -152,9 +170,10 @@ describe("recovery", () => {
     assert.equal(r.ok, false);
   });
 
-  it("restarts the clock if the saved time is damaged", async () => {
-    const r = await check({ state: held({ calm_since: "garbage" }), outlook: makeOutlook(5) });
-    assert.equal(r.state.calm_since, NOW.toISOString());
+  it("starts over if the saved time is damaged", async () => {
+    const r = await check({ state: held({ calm_count: 1, calm_at: "garbage" }), outlook: makeOutlook(5) });
+    assert.equal(r.state.calm_count, 1);
+    assert.equal(r.state.hold, true);
   });
 });
 
@@ -195,13 +214,12 @@ describe("sustained wind limit (25 mph wind or 35 mph gusts)", () => {
   });
 
   it("waits for both wind and gusts to calm before the all-clear", async () => {
-    const calmSince = minutesBefore(30);
-    const windy = await check({ ...limits, state: held({ calm_since: calmSince }), outlook: outlookOf([23, 25], [23, 25]) });
+    const windy = await check({ ...limits, state: held(oneGood), outlook: outlookOf([23, 25], [23, 25]) });
     assert.equal(windy.state.hold, true, "wind 23 is above the 22 resume level");
-    assert.equal(windy.state.calm_since, null);
-    const calm = await check({ ...limits, state: held({ calm_since: calmSince }), outlook: outlookOf([15, 25], [15, 25]) });
+    assert.equal(windy.state.calm_count, 0);
+    const calm = await check({ ...limits, state: held(oneGood), outlook: outlookOf([15, 25], [15, 25]) });
     assert.equal(calm.state.hold, false);
-    assert.match(calm.notifier.sent[0].message, /Gusts should stay under 32 mph and wind under 22 mph/);
+    assert.match(calm.notifier.sent[0].message, /Wind is now 15 mph with gusts of 25 mph/);
   });
 });
 
@@ -256,19 +274,20 @@ describe("repeated gust rule", () => {
     assert.equal((await check({ ...rule, state: one, now: later(40), outlook: makeOutlook(22) })).state.hold, false);
   });
 
-  it("holds the all-clear until gusts stay under its limit too", async () => {
-    const state = held({ calm_since: minutesBefore(30) });
-    const breezy = await check({ ...rule, state, outlook: makeOutlook(15, 18, 22) });
+  it("holds the all-clear until current gusts are under its limit too", async () => {
+    const state = held(oneGood);
+    const breezy = await check({ ...rule, state, outlook: makeOutlook(20, 18) });
+    assert.match(breezy.status.detail, /needs gusts under 20 mph on 2 checks in a row/);
     assert.equal(breezy.state.hold, true);
     assert.equal(breezy.status.resume_below_mph, 20);
-    const calm = await check({ ...rule, state, outlook: makeOutlook(15, 18, 19) });
+    const calm = await check({ ...rule, state, outlook: makeOutlook(15, 18, 22) });
     assert.equal(calm.state.hold, false);
   });
 });
 
 describe("automatic turn-on", () => {
   const auto = { autoTurnOn: true };
-  const calmHeld = (extra) => held({ calm_since: minutesBefore(30), ...extra });
+  const calmHeld = (extra) => held({ ...oneGood, ...extra });
   const mine = { switched_off: [PLUG_A.device] };
 
   it("turns back on what it turned off, after the all-clear", async () => {
@@ -291,9 +310,9 @@ describe("automatic turn-on", () => {
     assert.match(r.notifier.sent[0].message, /were left off/);
   });
 
-  it("does not turn on before the calm period ends or while wind is ahead", async () => {
-    for (const outlook of [makeOutlook(8), makeOutlook(8, 18)]) {
-      const r = await check({ ...auto, state: held({ ...mine, calm_since: minutesBefore(29) }), outlook, plug: new FakePlug({ on: false }) });
+  it("does not turn on after one good check or while high wind is due", async () => {
+    for (const [outlook, good] of [[makeOutlook(8), {}], [makeOutlook(8, 10, 25), oneGood]]) {
+      const r = await check({ ...auto, state: held({ ...mine, ...good }), outlook, plug: new FakePlug({ on: false }) });
       assert.deepEqual(r.plug.onCalls, []);
     }
   });
@@ -411,7 +430,7 @@ describe("plug state and status", () => {
 
   it("normalizes damaged saved state", () => {
     assert.deepEqual(normalizeState(null), newState());
-    assert.deepEqual(normalizeState({ hold: "yes", alerted: "plug", calm_since: 5, last_action: "x" }), {
+    assert.deepEqual(normalizeState({ hold: "yes", alerted: "plug", calm_count: "2", calm_at: 5, last_action: "x" }), {
       ...newState(),
       last_action: "x",
     });

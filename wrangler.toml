@@ -31,12 +31,13 @@ SUSTAINED_THRESHOLD_MPH = "20"
 GUST_THRESHOLD_MPH = "30"
 # Turn the inflatables off this many minutes before high wind is forecast.
 LEAD_MINUTES = "30"
-# The wind counts as passed once wind and gusts both stay below these...
+# The wind counts as passed once the current wind and gusts are both below these...
 RESUME_BELOW_SUSTAINED_MPH = "17"
 RESUME_BELOW_MPH = "27"
-# ...for the whole look-ahead window, and have done so for this long.
+# ...on this many checks in a row. Forecast wind delays it only within LEAD_MINUTES.
+CALM_CHECKS = "2"
+# How far ahead to read and show the forecast.
 LOOKAHEAD_HOURS = "3"
-CALM_MINUTES = "30"
 # Repeated gust rule: also turn off, straight away, when the current gust is over
 # RECORDED_GUST_MPH on RECORDED_GUST_CHECKS checks in a row ("on" or "off").
 RECORDED_GUST_RULE = "on"

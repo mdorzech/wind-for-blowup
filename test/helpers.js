@@ -18,7 +18,7 @@ export function makeConfig(overrides = {}) {
     resumeBelowSustainedMph: null,
     lookaheadHours: 3,
     leadMinutes: 30,
-    calmMinutes: 30,
+    calmChecks: 2,
     recordedGustOn: false,
     recordedGustMph: 20,
     recordedGustChecks: 2,

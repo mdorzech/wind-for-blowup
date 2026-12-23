@@ -22,7 +22,7 @@ const TOML_DEFAULTS = {
   RECORDED_GUST_CHECKS: "2",
   AUTO_TURN_ON: "on",
   LOOKAHEAD_HOURS: "3",
-  CALM_MINUTES: "30",
+  CALM_CHECKS: "2",
 };
 
 async function main(command) {

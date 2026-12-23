@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.0 - 2026-12-22
+
+- The all-clear comes after 2 good checks in a row (`CALM_CHECKS`) instead of 30 calm minutes, and uses the current wind only. Forecast wind delays it only when due within the 30-minute lead time.
+
 ## 2.2.0 - 2026-12-22
 
 - High wind is sustained wind of 20 mph or gusts of 30 mph.
